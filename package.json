@@ -1,0 +1,16 @@
+{
+  "name": "farmacia-economize",
+  "version": "1.0.0",
+  "description": "Site da Farmácia Economize - Lucas do Rio Verde/MT",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.22.3"
+  }
+}
