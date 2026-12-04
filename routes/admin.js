@@ -48,14 +48,17 @@ r.get('/estado', (req, res) => {
   res.json({ setup_needed: setup, setup_key_configured: !!process.env.ADMIN_PASSWORD, user: pub(currentUser(req)) });
 });
 
+const setupFails = new Map();
 r.post('/setup', (req, res) => {
   if (db.prepare('SELECT COUNT(*) n FROM users').get().n) return res.status(400).json({ error: 'O painel já foi configurado.' });
-  if (!rateLimit('setup:' + req.ip, 10, 600000)) return res.status(429).json({ error: 'Muitas tentativas. Aguarde.' });
+  const fails = setupFails.get(req.ip) || { n: 0, t: Date.now() };
+  if (Date.now() - fails.t > 600000) { fails.n = 0; fails.t = Date.now(); }
+  if (fails.n >= 10) return res.status(429).json({ error: 'Muitas tentativas com a senha de configuração errada. Aguarde 10 minutos.' });
   const key = String(req.body.key || '');
-  if (!process.env.ADMIN_PASSWORD || key !== process.env.ADMIN_PASSWORD) return res.status(401).json({ error: 'Senha de configuração incorreta (é a ADMIN_PASSWORD do Railway).' });
-  const name = clean(req.body.name, 80), username = clean(req.body.username, 40).toLowerCase();
+  if (!process.env.ADMIN_PASSWORD || key !== process.env.ADMIN_PASSWORD) { fails.n++; setupFails.set(req.ip, fails); return res.status(401).json({ error: 'Senha de configuração incorreta (é a ADMIN_PASSWORD do Railway).' }); }
+  const name = clean(req.body.name, 80), username = clean(req.body.username, 60).toLowerCase();
   const password = String(req.body.password || '');
-  if (name.length < 2 || !/^[a-z0-9._-]{3,40}$/.test(username)) return res.status(400).json({ error: 'Informe nome e um usuário (letras, números, ponto).' });
+  if (name.length < 2 || !/^[a-z0-9._@+-]{3,60}$/.test(username)) return res.status(400).json({ error: 'Informe seu nome e um usuário (pode ser seu e-mail, sem espaços).' });
   if (password.length < 8) return res.status(400).json({ error: 'A senha precisa ter pelo menos 8 caracteres.' });
   const info = db.prepare('INSERT INTO users (name,username,pass_hash,role,created) VALUES (?,?,?,?,?)').run(name, username, hashPassword(password), 'dono', Date.now());
   const u = db.prepare('SELECT * FROM users WHERE id=?').get(info.lastInsertRowid);
@@ -65,7 +68,7 @@ r.post('/setup', (req, res) => {
 });
 
 r.post('/entrar', (req, res) => {
-  const username = clean(req.body.username, 40).toLowerCase();
+  const username = clean(req.body.username, 60).toLowerCase();
   if (!rateLimit('login:' + req.ip, 10, 300000) || !rateLimit('login-u:' + username, 10, 300000)) return res.status(429).json({ error: 'Muitas tentativas. Aguarde 5 minutos.' });
   const u = db.prepare('SELECT * FROM users WHERE username=?').get(username);
   if (!u || !u.active || !checkPassword(req.body.password || '', u.pass_hash)) return setTimeout(() => res.status(401).json({ error: 'Usuário ou senha incorretos.' }), 600);
@@ -513,8 +516,8 @@ r.get('/contadores', (req, res) => {
 // ---------- usuários ----------
 r.get('/usuarios', can('usuarios'), (req, res) => res.json(db.prepare('SELECT id,name,username,role,active,created,last_login FROM users ORDER BY active DESC, name').all()));
 r.post('/usuarios', can('usuarios'), (req, res) => {
-  const name = clean(req.body.name, 80), username = clean(req.body.username, 40).toLowerCase(), role = String(req.body.role);
-  if (name.length < 2 || !/^[a-z0-9._-]{3,40}$/.test(username)) return res.status(400).json({ error: 'Informe nome e usuário (letras, números, ponto; mínimo 3).' });
+  const name = clean(req.body.name, 80), username = clean(req.body.username, 60).toLowerCase(), role = String(req.body.role);
+  if (name.length < 2 || !/^[a-z0-9._@+-]{3,60}$/.test(username)) return res.status(400).json({ error: 'Informe nome e usuário (pode ser e-mail, sem espaços; mínimo 3).' });
   if (!ROLES[role]) return res.status(400).json({ error: 'Escolha o nível de acesso.' });
   if (String(req.body.password || '').length < 8) return res.status(400).json({ error: 'A senha precisa ter pelo menos 8 caracteres.' });
   if (db.prepare('SELECT 1 FROM users WHERE username=?').get(username)) return res.status(400).json({ error: 'Esse usuário já existe.' });
