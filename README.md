@@ -1,28 +1,31 @@
-# Farmácia Economize — site
+# Farmácia Economize — loja e painel de gestão
 
-Site da Farmácia Economize (Lucas do Rio Verde - MT) com catálogo, sacola com retirada na loja, cadastro do cliente, chat de atendimento e painel da equipe.
+Loja online da Farmácia Economize (Lucas do Rio Verde - MT) com painel de gestão completo.
+
+- **Loja:** catálogo, busca, sacola, retirada na loja ou entrega com taxa por bairro, pagamento na hora (Pix, cartão, dinheiro com troco) ou online (Mercado Pago), acompanhamento do pedido e chat.
+- **Painel (`/admin`):** faturamento e vendas por período, por bairro (com mapa), por pagamento, por loja e por horário; pedidos com status, impressão e WhatsApp; produtos com edição de preço/estoque, promoções em lote, fotos e importação de planilha (Alpha7); bairros com taxa, mínimo e prazo; clientes; atendimento; lojas; usuários com níveis (dono, gerente, atendente) e histórico de alterações; configurações e banners; chaves de integração.
 
 ## Rodar no computador
+
+Precisa do Node 22 ou mais novo.
 
 ```
 npm install
 npm start
 ```
 
-Abra http://localhost:3000
+Abra http://localhost:3000 (loja) e http://localhost:3000/admin (painel).
 
-## Publicar no Railway
+## Variáveis no Railway
 
-1. Suba esta pasta para um repositório no GitHub.
-2. No Railway: **New Project → Deploy from GitHub repo** e escolha o repositório. O Railway detecta o Node e roda `npm start` sozinho.
-3. Em **Variables**, crie `ADMIN_PASSWORD` com a senha do painel de atendimento.
-4. Para não perder pedidos e conversas a cada atualização: em **Settings → Volumes**, adicione um volume montado em `/data` e crie a variável `DATA_DIR=/data`.
-5. Em **Settings → Networking**, clique em **Generate Domain** (ou ligue o seu domínio).
+| Variável | Para quê |
+|---|---|
+| `ADMIN_PASSWORD` | Senha de configuração, usada só no primeiro acesso ao `/admin` para criar a conta do dono. |
+| `DATA_DIR` | Pasta do volume onde ficam o banco e as fotos (`/data`). |
+| `MP_ACCESS_TOKEN` | (Opcional) Access Token de produção do Mercado Pago para ativar o pagamento online. |
+| `PUBLIC_URL` | (Opcional) Endereço público do site, se usar domínio próprio. |
 
-## Onde mudar as coisas
+## Integração com o Alpha7
 
-- Produtos, preços e lojas/WhatsApp: no topo de `server.js` (`PRODUCTS` e `STORES`).
-- Fotos dos produtos: `public/img/produtos/<sku>.webp`.
-- Logo: `public/img/marca/economize.png`.
-- Textos dos destaques: `SLIDES` em `public/app.js`.
-- Painel da equipe: rodapé → "Painel de atendimento" (ou `/#painel`).
+1. **Planilha:** exporte produtos/estoque do Alpha7 em Excel ou CSV e importe em Produtos › Importar planilha.
+2. **API:** gere uma chave em Integração e use os endpoints `/api/integracao/produtos` e `/api/integracao/pedidos` (documentação na própria tela).

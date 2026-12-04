@@ -1,240 +1,216 @@
-// Farmácia Economize — servidor do site (Express + arquivo JSON)
+// Farmácia Economize — servidor (loja + painel de gestão + integrações)
 const express = require('express');
-const crypto = require('crypto');
-const fs = require('fs');
 const path = require('path');
+const { db, getSettings, UPLOADS_DIR } = require('./lib/db');
+const { id, sha256, parseCookies, setCookie, clean, rateLimit } = require('./lib/util');
+const orders = require('./lib/orders');
+const mp = require('./lib/mercadopago');
+const { publicProduct, upsertMany } = require('./lib/products');
 
 const PORT = process.env.PORT || 3000;
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
-const DATA_FILE = path.join(DATA_DIR, 'loja.json');
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
-
-const STORES = [
-  { id: 'loja1', name: 'Loja 1', address: 'Av. Rio Grande do Sul, 905', whatsapp: '5565996681361' },
-  { id: 'loja2', name: 'Loja 2', address: 'Av. das Nações, próximo ao semáforo do Posto Sena', whatsapp: '5565999128579' },
-];
-
-const PRODUCTS = [
-  { sku: 'solar', name: 'Protetor Solar FPS 50', category: 'Dermocosméticos', size: '120 g', price: 3990, previous: 5990, description: 'Protetor solar facial e corporal em bisnaga de 120 g.', tint: '#f6f3ee' },
-  { sku: 'serum', name: 'Sérum Facial Vitamina C', category: 'Dermocosméticos', size: '30 ml', price: 3490, previous: 4990, description: 'Sérum facial com vitamina C em frasco de vidro com conta-gotas.', tint: '#fbf0ea' },
-  { sku: 'hidratante', name: 'Loção Hidratante Corporal', category: 'Higiene e beleza', size: '200 ml', price: 2490, previous: 3490, description: 'Loção de uso corporal com válvula dosadora.', tint: '#eef3f8' },
-  { sku: 'shampoo', name: 'Shampoo Infantil Suave', category: 'Mamãe e bebê', size: '200 ml', price: 1890, previous: 2490, description: 'Shampoo infantil em embalagem de 200 ml.', tint: '#fdf5e4' },
-  { sku: 'sabonete', name: 'Sabonete em Barra', category: 'Higiene e beleza', size: '90 g', price: 590, previous: 790, description: 'Sabonete perfumado em barra de 90 g.', tint: '#fbecef' },
-  { sku: 'escova', name: 'Escova Dental Macia', category: 'Saúde bucal', size: '1 unidade', price: 890, previous: 1290, description: 'Escova dental com cerdas macias.', tint: '#edf4ef' },
-];
-
-// ---------- armazenamento ----------
-function emptyDb() {
-  return { visitors: {}, orders: [], chats: {}, staffTokens: {} };
-}
-let db = emptyDb();
-try {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  if (fs.existsSync(DATA_FILE)) db = { ...emptyDb(), ...JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) };
-} catch (e) {
-  console.error('Não foi possível ler os dados, começando do zero:', e.message);
-}
-let saveTimer = null;
-function save() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    try {
-      const tmp = DATA_FILE + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify(db));
-      fs.renameSync(tmp, DATA_FILE);
-    } catch (e) { console.error('Erro ao salvar dados:', e.message); }
-  }, 200);
-}
-
-// ---------- utilidades ----------
-const id = (n = 12) => crypto.randomBytes(n).toString('hex');
-function parseCookies(req) {
-  const out = {};
-  (req.headers.cookie || '').split(';').forEach((p) => {
-    const i = p.indexOf('=');
-    if (i > 0) out[p.slice(0, i).trim()] = decodeURIComponent(p.slice(i + 1).trim());
-  });
-  return out;
-}
-function setCookie(res, name, value, maxAgeDays) {
-  const secure = process.env.NODE_ENV === 'production' || process.env.RAILWAY_ENVIRONMENT ? '; Secure' : '';
-  res.append('Set-Cookie', `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeDays * 86400}${secure}`);
-}
-const clean = (s, max) => String(s || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max);
-const productBySku = (sku) => PRODUCTS.find((p) => p.sku === sku);
-
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', true);
-app.use(express.json({ limit: '20kb' }));
 
-// visitante identificado por cookie
-app.use('/api', (req, res, next) => {
-  const c = parseCookies(req);
-  let vid = c.eco_vid;
-  if (!vid || !db.visitors[vid]) {
-    vid = id();
-    db.visitors[vid] = { id: vid, created: Date.now(), profile: null, favorites: [] };
-    setCookie(res, 'eco_vid', vid, 365);
-    save();
-  }
-  req.visitor = db.visitors[vid];
-  req.isStaff = !!(c.eco_staff && db.staffTokens[c.eco_staff]);
+const baseUrl = (req) => (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+const ip = (req) => req.ip || 'x';
+
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   next();
 });
+app.use('/api/admin/produtos/imagem', express.json({ limit: '4mb' }));
+app.use('/api/admin/produtos/importar', express.json({ limit: '25mb' }));
+app.use('/api/integracao', express.json({ limit: '25mb' }));
+app.use(express.json({ limit: '50kb' }));
 
-// ---------- loja ----------
-app.get('/api/loja/catalogo', (req, res) => res.json(PRODUCTS));
-app.get('/api/loja/lojas', (req, res) => res.json(STORES));
-
-app.get('/api/loja/conta', (req, res) => {
-  const v = req.visitor;
-  res.json({ signed: !!v.profile, profile: v.profile, favorites: v.favorites, staff: req.isStaff, panel: !!ADMIN_PASSWORD });
+// ===================== LOJA =====================
+const loja = express.Router();
+loja.use((req, res, next) => {
+  const c = parseCookies(req);
+  let v = c.eco_vid && db.prepare('SELECT * FROM visitors WHERE id=?').get(c.eco_vid);
+  if (!v) {
+    const vid = id();
+    db.prepare('INSERT INTO visitors (id,created) VALUES (?,?)').run(vid, Date.now());
+    setCookie(res, 'eco_vid', vid, 365);
+    v = db.prepare('SELECT * FROM visitors WHERE id=?').get(vid);
+  }
+  req.visitor = v;
+  if (req.method !== 'GET' && !rateLimit('loja:' + ip(req), 120, 60000)) return res.status(429).json({ error: 'Muitas tentativas. Aguarde um minuto.' });
+  next();
 });
+const favs = (v) => { try { return JSON.parse(v.favorites || '[]'); } catch { return []; } };
+const onlineOn = (s) => mp.enabled() && s.pay_online === '1';
 
-app.post('/api/loja/conta', (req, res) => {
+loja.get('/config', (req, res) => {
+  const s = getSettings();
+  let slides = [];
+  try { slides = JSON.parse(s.slides || '[]'); } catch {}
+  res.json({
+    city: s.city, hours: s.hours, footer_note: s.footer_note, slides,
+    pickup: s.pickup_enabled === '1', delivery: s.delivery_enabled === '1',
+    pay_on_delivery: s.pay_on_delivery === '1', pay_online: onlineOn(s),
+    min_order: parseInt(s.min_order, 10) || 0,
+    stores: db.prepare('SELECT id,name,address,whatsapp,hours FROM stores WHERE active=1 ORDER BY sort,name').all(),
+    neighborhoods: db.prepare('SELECT id,name,fee,min_order,eta FROM neighborhoods WHERE active=1 ORDER BY name').all(),
+  });
+});
+loja.get('/catalogo', (req, res) => {
+  res.json(db.prepare('SELECT * FROM products WHERE active=1 ORDER BY featured DESC, name').all().map(publicProduct));
+});
+loja.get('/conta', (req, res) => {
+  const v = req.visitor;
+  res.json({ signed: !!v.name, profile: v.name ? { name: v.name, phone: v.phone, neighborhood_id: v.neighborhood_id, address: v.address } : null, favorites: favs(v) });
+});
+loja.post('/conta', (req, res) => {
   const name = clean(req.body.name, 80);
   const phone = clean(req.body.phone, 20).replace(/[^\d()+\-\s]/g, '');
   if (name.length < 3) return res.status(400).json({ error: 'Informe seu nome completo.' });
   if (phone.replace(/\D/g, '').length < 10) return res.status(400).json({ error: 'Informe o telefone com DDD.' });
-  req.visitor.profile = { name, phone };
-  const chat = db.chats[req.visitor.id];
-  if (chat) chat.name = name;
-  save();
-  res.json({ signed: true, profile: req.visitor.profile, favorites: req.visitor.favorites });
+  db.prepare('UPDATE visitors SET name=?, phone=? WHERE id=?').run(name, phone, req.visitor.id);
+  db.prepare('UPDATE chats SET name=? WHERE id=?').run(name, req.visitor.id);
+  const v = db.prepare('SELECT * FROM visitors WHERE id=?').get(req.visitor.id);
+  res.json({ signed: true, profile: { name: v.name, phone: v.phone, neighborhood_id: v.neighborhood_id, address: v.address }, favorites: favs(v) });
 });
-
-app.post('/api/loja/favoritos', (req, res) => {
-  const sku = clean(req.body.sku, 40);
-  if (!productBySku(sku)) return res.status(404).json({ error: 'Produto não encontrado.' });
-  const f = req.visitor.favorites;
+loja.post('/favoritos', (req, res) => {
+  const sku = clean(req.body.sku, 60);
+  if (!db.prepare('SELECT 1 FROM products WHERE sku=?').get(sku)) return res.status(404).json({ error: 'Produto não encontrado.' });
+  const f = favs(req.visitor);
   const i = f.indexOf(sku);
   if (i >= 0) f.splice(i, 1); else f.push(sku);
-  save();
+  db.prepare('UPDATE visitors SET favorites=? WHERE id=?').run(JSON.stringify(f.slice(-200)), req.visitor.id);
   res.json({ favorites: f });
 });
 
-app.get('/api/loja/pedidos', (req, res) => {
-  res.json(db.orders.filter((o) => o.visitor === req.visitor.id).slice().reverse());
+const publicOrder = (o) => o && ({
+  code: o.code, created: o.created, status: o.status, status_label: o.status_label, fulfillment: o.fulfillment,
+  store_name: o.store_name, neighborhood_name: o.neighborhood_name, address: o.address, delivery_fee: o.delivery_fee,
+  subtotal: o.subtotal, total: o.total, payment_method: o.payment_method, payment_label: o.payment_label,
+  payment_status: o.payment_status, payment_status_label: o.payment_status_label, change_for: o.change_for,
+  items: o.items.map((i) => ({ sku: i.sku, name: i.name, size: i.size, price: i.price, qty: i.qty })),
 });
-
-app.post('/api/loja/pedidos', (req, res) => {
+loja.get('/pedidos', (req, res) => {
+  res.json(db.prepare('SELECT * FROM orders WHERE visitor_id=? ORDER BY id DESC LIMIT 50').all(req.visitor.id).map((o) => publicOrder(orders.full(o))));
+});
+loja.post('/pedidos', async (req, res) => {
   const v = req.visitor;
-  if (!v.profile) return res.status(401).json({ error: 'Faça seu cadastro para concluir o pedido.' });
-  const store = STORES.find((s) => s.id === req.body.store);
-  if (!store) return res.status(400).json({ error: 'Escolha a unidade de retirada.' });
-  const items = (Array.isArray(req.body.items) ? req.body.items : []).slice(0, 30).map((it) => {
-    const p = productBySku(it.sku);
-    const qty = Math.max(1, Math.min(20, parseInt(it.qty, 10) || 1));
-    return p && { sku: p.sku, name: p.name, size: p.size, price: p.price, qty };
-  }).filter(Boolean);
-  if (!items.length) return res.status(400).json({ error: 'Sua sacola está vazia.' });
-  const recent = db.orders.filter((o) => o.visitor === v.id && Date.now() - o.created < 60000).length;
+  if (!v.name) return res.status(401).json({ error: 'Faça seu cadastro para concluir o pedido.' });
+  const recent = db.prepare('SELECT COUNT(*) n FROM orders WHERE visitor_id=? AND created>?').get(v.id, Date.now() - 60000).n;
   if (recent >= 3) return res.status(429).json({ error: 'Aguarde um minuto antes de fazer outro pedido.' });
-  const order = {
-    id: 'EC' + String(db.orders.length + 1).padStart(4, '0'),
-    visitor: v.id, customer: v.profile, store: store.id, storeName: `${store.name} · ${store.address}`,
-    items, total: items.reduce((s, i) => s + i.price * i.qty, 0), status: 'Recebido', created: Date.now(),
-  };
-  db.orders.push(order);
-  save();
-  res.json(order);
+  let order;
+  try { order = orders.createOrder({ visitor: v, input: req.body || {}, onlineAvailable: onlineOn(getSettings()) }); }
+  catch (e) { return res.status(400).json({ error: e.message }); }
+  let pay_url = null;
+  if (order.payment_method === 'online') {
+    try {
+      const pref = await mp.createPreference(order, order.items, baseUrl(req));
+      db.prepare('UPDATE orders SET mp_preference=? WHERE id=?').run(pref.id, order.id);
+      pay_url = pref.url;
+    } catch (e) {
+      console.error(e.message);
+      orders.addEvent(order.id, 'sistema', 'Falha ao gerar link de pagamento: ' + e.message);
+    }
+  }
+  res.json({ order: publicOrder(order), pay_url });
+});
+loja.get('/pedidos/:code', async (req, res) => {
+  let o = orders.byCode(req.params.code);
+  if (!o || o.visitor_id !== req.visitor.id) return res.status(404).json({ error: 'Pedido não encontrado.' });
+  if (o.payment_method === 'online' && o.payment_status !== 'pago' && mp.enabled()) {
+    try { const p = await mp.findPaymentByOrder(o.code); if (p) orders.applyPayment(p); } catch (e) { console.error(e.message); }
+    o = orders.byCode(o.code);
+  }
+  res.json(publicOrder(orders.full(o)));
+});
+loja.post('/pedidos/:code/pagar', async (req, res) => {
+  const o = orders.byCode(req.params.code);
+  if (!o || o.visitor_id !== req.visitor.id) return res.status(404).json({ error: 'Pedido não encontrado.' });
+  if (o.payment_method !== 'online' || o.payment_status === 'pago' || o.status === 'cancelado') return res.status(400).json({ error: 'Este pedido não está aguardando pagamento online.' });
+  if (!mp.enabled()) return res.status(503).json({ error: 'Pagamento online indisponível no momento.' });
+  try {
+    const full = orders.full(o);
+    const pref = await mp.createPreference(full, full.items, baseUrl(req));
+    db.prepare('UPDATE orders SET mp_preference=? WHERE id=?').run(pref.id, o.id);
+    res.json({ pay_url: pref.url });
+  } catch (e) { res.status(502).json({ error: 'Não foi possível gerar o pagamento. Tente novamente.' }); }
 });
 
-// ---------- chat do cliente ----------
-function chatFor(v, create) {
-  let c = db.chats[v.id];
-  if (!c && create) {
-    c = db.chats[v.id] = { id: v.id, name: v.profile ? v.profile.name : 'Visitante', messages: [], updated: Date.now(), unread: 0 };
-  }
-  return c;
-}
-app.get('/api/loja/chat', (req, res) => {
-  const c = chatFor(req.visitor, false);
-  res.json({ messages: c ? c.messages : [] });
+// chat do cliente
+loja.get('/chat', (req, res) => {
+  res.json({ messages: db.prepare('SELECT from_role "from", text, at FROM messages WHERE chat_id=? ORDER BY id DESC LIMIT 200').all(req.visitor.id).reverse() });
 });
-app.post('/api/loja/chat', (req, res) => {
+loja.post('/chat', (req, res) => {
   const text = clean(req.body.text, 1000);
   if (!text) return res.status(400).json({ error: 'Escreva sua mensagem.' });
-  const c = chatFor(req.visitor, true);
-  const lastMinute = c.messages.filter((m) => m.from === 'cliente' && Date.now() - m.at < 60000).length;
-  if (lastMinute >= 10) return res.status(429).json({ error: 'Muitas mensagens seguidas. Aguarde um pouco.' });
-  c.messages.push({ from: 'cliente', text, at: Date.now() });
-  if (c.messages.length > 300) c.messages.splice(0, c.messages.length - 300);
-  c.updated = Date.now();
-  c.unread = (c.unread || 0) + 1;
-  save();
-  res.json({ messages: c.messages });
+  const v = req.visitor;
+  const last = db.prepare("SELECT COUNT(*) n FROM messages WHERE chat_id=? AND from_role='cliente' AND at>?").get(v.id, Date.now() - 60000).n;
+  if (last >= 10) return res.status(429).json({ error: 'Muitas mensagens seguidas. Aguarde um pouco.' });
+  const now = Date.now();
+  db.prepare(`INSERT INTO chats (id,name,updated,unread) VALUES (?,?,?,1)
+    ON CONFLICT(id) DO UPDATE SET updated=excluded.updated, unread=unread+1, name=excluded.name`).run(v.id, v.name || 'Visitante', now);
+  db.prepare("INSERT INTO messages (chat_id,from_role,text,at) VALUES (?,'cliente',?,?)").run(v.id, text, now);
+  res.json({ messages: db.prepare('SELECT from_role "from", text, at FROM messages WHERE chat_id=? ORDER BY id DESC LIMIT 200').all(v.id).reverse() });
+});
+app.use('/api/loja', loja);
+
+// ===================== MERCADO PAGO =====================
+app.post('/api/webhooks/mercadopago', async (req, res) => {
+  res.sendStatus(200);
+  try {
+    const type = req.query.type || req.query.topic || (req.body && (req.body.type || req.body.topic));
+    const pid = req.query['data.id'] || req.query.id || (req.body && req.body.data && req.body.data.id);
+    if (type === 'payment' && pid && mp.enabled()) orders.applyPayment(await mp.getPayment(pid));
+  } catch (e) { console.error('webhook MP:', e.message); }
 });
 
-// ---------- painel de atendimento ----------
-app.post('/api/painel/entrar', (req, res) => {
-  if (!ADMIN_PASSWORD) return res.status(503).json({ error: 'Painel desativado: defina a variável ADMIN_PASSWORD no Railway.' });
-  const given = Buffer.from(String(req.body.senha || ''));
-  const real = Buffer.from(ADMIN_PASSWORD);
-  if (given.length !== real.length || !crypto.timingSafeEqual(given, real)) {
-    return setTimeout(() => res.status(401).json({ error: 'Senha incorreta.' }), 800);
-  }
-  const t = id(24);
-  db.staffTokens[t] = Date.now();
-  save();
-  setCookie(res, 'eco_staff', t, 30);
-  res.json({ ok: true });
+// ===================== INTEGRAÇÃO (Alpha7 ou outro sistema) =====================
+const integ = express.Router();
+integ.use((req, res, next) => {
+  const auth = req.get('authorization') || '';
+  const key = auth.startsWith('Bearer ') ? auth.slice(7).trim() : req.get('x-api-key');
+  if (!rateLimit('integ:' + ip(req), 300, 60000)) return res.status(429).json({ error: 'Muitas requisições.' });
+  const row = key && db.prepare('SELECT * FROM api_keys WHERE hash=?').get(sha256(key));
+  if (!row) return res.status(401).json({ error: 'Chave de integração inválida.' });
+  db.prepare('UPDATE api_keys SET last_used=? WHERE id=?').run(Date.now(), row.id);
+  req.keyName = row.name;
+  next();
 });
-app.post('/api/painel/sair', (req, res) => {
-  const t = parseCookies(req).eco_staff;
-  if (t) { delete db.staffTokens[t]; save(); }
-  setCookie(res, 'eco_staff', '', 0);
-  res.json({ ok: true });
+integ.get('/produtos', (req, res) => {
+  res.json(db.prepare('SELECT sku codigo, ean, name nome, category categoria, size apresentacao, price preco_centavos, previous preco_de_centavos, stock estoque, active ativo, updated_at FROM products ORDER BY id').all());
 });
-app.use('/api/painel', (req, res, next) => (req.isStaff ? next() : res.status(401).json({ error: 'Entre com a senha do painel.' })));
-
-app.get('/api/painel/conversas', (req, res) => {
-  const list = Object.values(db.chats)
-    .filter((c) => c.messages.length)
-    .sort((a, b) => b.updated - a.updated)
-    .map((c) => {
-      const v = db.visitors[c.id];
-      const last = c.messages[c.messages.length - 1];
-      return { id: c.id, name: (v && v.profile && v.profile.name) || c.name, phone: v && v.profile ? v.profile.phone : '', last: last.text, lastFrom: last.from, updated: c.updated, unread: c.unread || 0 };
-    });
+integ.post('/produtos', (req, res) => {
+  const rows = Array.isArray(req.body) ? req.body : Array.isArray(req.body.produtos) ? req.body.produtos : null;
+  if (!rows) return res.status(400).json({ error: 'Envie uma lista de produtos.' });
+  res.json(upsertMany(rows, { source: 'api:' + req.keyName, user: 'API ' + req.keyName, createNew: req.query.criar !== '0' }));
+});
+integ.get('/pedidos', (req, res) => {
+  const since = parseInt(req.query.desde, 10) || 0;
+  const list = db.prepare('SELECT * FROM orders WHERE updated>=? ORDER BY updated LIMIT 500').all(since).map(orders.full)
+    .map(({ visitor_id, mp_preference, ...o }) => o);
   res.json(list);
 });
-app.get('/api/painel/conversas/:id', (req, res) => {
-  const c = db.chats[req.params.id];
-  if (!c) return res.status(404).json({ error: 'Conversa não encontrada.' });
-  if (c.unread) { c.unread = 0; save(); }
-  res.json({ messages: c.messages });
-});
-app.post('/api/painel/conversas/:id', (req, res) => {
-  const c = db.chats[req.params.id];
-  if (!c) return res.status(404).json({ error: 'Conversa não encontrada.' });
-  const text = clean(req.body.text, 1000);
-  if (!text) return res.status(400).json({ error: 'Escreva a resposta.' });
-  c.messages.push({ from: 'equipe', text, at: Date.now() });
-  c.updated = Date.now();
-  c.unread = 0;
-  save();
-  res.json({ messages: c.messages });
-});
-app.get('/api/painel/pedidos', (req, res) => res.json(db.orders.slice().reverse().slice(0, 200)));
-app.post('/api/painel/pedidos/:id', (req, res) => {
-  const o = db.orders.find((x) => x.id === req.params.id);
-  const allowed = ['Recebido', 'Separando', 'Pronto para retirada', 'Retirado', 'Cancelado'];
-  if (!o) return res.status(404).json({ error: 'Pedido não encontrado.' });
-  if (!allowed.includes(req.body.status)) return res.status(400).json({ error: 'Status inválido.' });
-  o.status = req.body.status;
-  save();
-  res.json(o);
-});
+app.use('/api/integracao', integ);
+
+// ===================== PAINEL DE GESTÃO =====================
+app.use('/api/admin', require('./routes/admin'));
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Não encontrado.' }));
 
-// ---------- arquivos do site ----------
+// ===================== ARQUIVOS =====================
+app.use('/uploads', express.static(UPLOADS_DIR, { maxAge: '30d', fallthrough: false }));
 app.use(express.static(path.join(__dirname, 'public'), {
   maxAge: '7d',
-  setHeaders: (res, file) => { if (file.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache'); },
+  setHeaders: (res, file) => { if (/\.(html|js|css)$/.test(file)) res.setHeader('Cache-Control', 'no-cache'); },
 }));
+app.get(['/admin', '/admin/*'], (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin', 'index.html')));
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
+
+app.use((err, req, res, next) => {
+  console.error(err);
+  if (res.headersSent) return;
+  res.status(err.status || 500).json({ error: err.type === 'entity.too.large' ? 'Arquivo grande demais.' : 'Erro no servidor.' });
+});
 
 app.listen(PORT, () => console.log(`Farmácia Economize rodando na porta ${PORT}`));
