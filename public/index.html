@@ -10,8 +10,10 @@
   <meta property="og:description" content="Mais cuidado, menos gasto. Ofertas da semana com retirada na loja.">
   <meta property="og:image" content="/img/marca/economize.png">
   <link rel="icon" href="/img/favicon.png">
-  <link rel="preload" href="/fonts/open-sans-latin-800-italic.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/styles.css?v=4">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@1,800;1,900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="/styles.css?v=5">
 </head>
 <body>
   <div class="topbar">
@@ -89,28 +91,43 @@
           <svg class="ic sm"><use href="#i-down"/></svg>
         </label>
       </div>
+      <div class="chips" id="chips" aria-label="Categorias"></div>
       <div class="grid" id="grid"></div>
       <p class="empty" id="empty" hidden>Nenhum produto encontrado.</p>
     </section>
   </main>
 
-  <footer class="footer">
-    <div class="wrap footer-in">
-      <div>
-        <img src="/img/marca/economize.png" alt="Farmácia Economize" class="flogo" width="860" height="223">
-        <p>Lucas do Rio Verde · Mato Grosso</p>
-      </div>
-      <nav class="flinks">
-        <button data-open="lojas">Nossas lojas</button>
-        <button data-open="favoritos">Meus favoritos</button>
-        <button data-open="pedidos">Meus pedidos</button>
-        <a href="/admin">Área da equipe</a>
-      </nav>
-      <p class="fnote" id="cfg-note">Imagens ilustrativas.</p>
+  <section class="trust">
+    <div class="wrap trust-in">
+      <div><svg class="ic"><use href="#i-truck"/></svg><span><b>Entrega em Lucas</b><small>Taxa por bairro, direto na sua casa</small></span></div>
+      <div><svg class="ic"><use href="#i-store"/></svg><span><b>Retire na loja</b><small>Sem taxa, na unidade mais perto</small></span></div>
+      <div><svg class="ic"><use href="#i-card"/></svg><span><b>Pix, cartão ou dinheiro</b><small>Pague na entrega ou pelo site</small></span></div>
+      <div><svg class="ic"><use href="#i-headset"/></svg><span><b>Atendimento de verdade</b><small>Chat e WhatsApp com a equipe</small></span></div>
     </div>
+  </section>
+
+  <footer class="footer">
+    <div class="wrap footer-grid">
+      <div class="fcol">
+        <img src="/img/marca/economize.png" alt="Farmácia Economize" class="flogo" width="860" height="223">
+        <p>Mais cuidado, menos gasto. Sua farmácia em Lucas do Rio Verde · MT.</p>
+      </div>
+      <div class="fcol"><h4>Nossas lojas</h4><div id="f-stores"></div></div>
+      <div class="fcol"><h4>Sua conta</h4>
+        <nav class="flinks">
+          <button data-open="conta">Meu cadastro</button>
+          <button data-open="pedidos">Meus pedidos</button>
+          <button data-open="favoritos">Meus favoritos</button>
+          <button data-open="chat">Fale com a gente</button>
+        </nav>
+      </div>
+      <div class="fcol"><h4>Formas de pagamento</h4><div class="paylist"><span>Pix</span><span>Crédito</span><span>Débito</span><span>Dinheiro</span></div></div>
+    </div>
+    <div class="wrap fbottom"><span class="fnote" id="cfg-note">Imagens ilustrativas.</span><a href="/admin">Área da equipe</a></div>
   </footer>
 
-  <button class="chat-fab" data-open="chat"><svg class="ic"><use href="#i-chat"/></svg>Fale com a gente<b class="fab-dot" id="chat-dot" hidden></b></button>
+  <button class="bagbar" id="bagbar" data-open="sacola" hidden><span><b id="bagbar-n">0 itens</b><small id="bagbar-t">R$ 0,00</small></span><span class="bagbar-go">Ver sacola<svg class="ic sm"><use href="#i-right"/></svg></span></button>
+  <button class="chat-fab" data-open="chat"><svg class="ic"><use href="#i-chat"/></svg><span>Fale com a gente</span><b class="fab-dot" id="chat-dot" hidden></b></button>
 
   <dialog class="modal" id="modal"><div class="modal-box" id="modal-box"></div></dialog>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -141,6 +158,6 @@
       <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
     </defs>
   </svg>
-  <script src="/app.js?v=4"></script>
+  <script src="/app.js?v=5"></script>
 </body>
 </html>
