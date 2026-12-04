@@ -182,3 +182,5 @@ td.num, th.num { text-align: right; white-space: nowrap; }
   .row { flex-direction: column; gap: 0; }
   .kv { grid-template-columns: 110px 1fr; }
 }
+
+:root { font-family: "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif; }
