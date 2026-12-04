@@ -90,7 +90,14 @@
   $('#cat-toggle').onclick = (e) => { e.stopPropagation(); const d = $('#cat-drop'); d.hidden = !d.hidden; e.currentTarget.setAttribute('aria-expanded', !d.hidden); };
   document.addEventListener('click', () => { $('#cat-drop').hidden = true; });
 
+  function renderChips() {
+    const count = (c) => state.products.filter((p) => (c === 'Ofertas' ? p.previous > p.price : p.category === c)).length;
+    const all = [['Todas', 'Todos', state.products.length], ['Ofertas', 'Ofertas', count('Ofertas')], ...cats().map((c) => [c, c, count(c)])];
+    $('#chips').innerHTML = all.filter((x) => x[2] > 0 || x[0] === 'Todas').map(([k, t, n]) => `<button class="chip ${state.cat === k ? 'on' : ''}" data-chip="${esc(k)}">${esc(t)}<i>${n}</i></button>`).join('');
+    $$('[data-chip]').forEach((b) => (b.onclick = () => { state.cat = b.dataset.chip; $('#cat-select').value = cats().includes(state.cat) ? state.cat : 'Todas'; renderGrid(); }));
+  }
   function renderGrid() {
+    renderChips();
     const q = norm(state.query);
     const list = state.products.filter((p) => {
       if (state.cat === 'Ofertas' && !(p.previous > p.price)) return false;
@@ -116,8 +123,8 @@
           <button class="card-name" data-detail="${esc(p.sku)}">${esc(p.name)}</button>
           <span class="card-size">${esc(p.size)}${p.low ? ' · <b class="low">últimas unidades</b>' : ''}</span>
           <div class="card-foot">
-            <div>${off ? `<div class="was">${brl(p.previous)}</div>` : ''}<div class="price">${brl(p.price)}</div></div>
-            <button class="add" data-add="${esc(p.sku)}" ${p.available ? '' : 'disabled'} aria-label="Adicionar ${esc(p.name)} à sacola">${icon('plus')}</button>
+            <div>${off ? `<div class="was">${brl(p.previous)}</div><span class="save">economize ${brl(p.previous - p.price)}</span>` : ''}<div class="price">${brl(p.price)}</div></div>
+            ${inBag(p.sku) ? `<span class="stepper"><button data-dec="${esc(p.sku)}" aria-label="Diminuir">${icon('minus')}</button><b>${inBag(p.sku)}</b><button data-add="${esc(p.sku)}" aria-label="Aumentar">${icon('plus')}</button></span>` : `<button class="add" data-add="${esc(p.sku)}" ${p.available ? '' : 'disabled'} aria-label="Adicionar ${esc(p.name)} à sacola">${icon('plus')}</button>`}
           </div>
         </div>
       </article>`;
@@ -127,8 +134,23 @@
   // ---------- sacola ----------
   const bagItems = () => state.bag.map((i) => ({ ...i, p: prod(i.sku) })).filter((i) => i.p);
   const bagCount = () => state.bag.reduce((s, i) => s + i.qty, 0);
+  const inBag = (sku) => (state.bag.find((i) => i.sku === sku) || {}).qty || 0;
+  function decBag(sku) {
+    const it = state.bag.find((i) => i.sku === sku); if (!it) return;
+    it.qty -= 1; if (it.qty <= 0) state.bag = state.bag.filter((x) => x !== it);
+    saveBag();
+  }
   const subtotal = () => bagItems().reduce((s, i) => s + i.p.price * i.qty, 0);
-  function saveBag() { keep('eco_bag', state.bag); $('#bag-count').textContent = bagCount(); }
+  function saveBag() {
+    keep('eco_bag', state.bag);
+    const n = bagCount(), bb = $('#bagbar');
+    $('#bag-count').textContent = n;
+    bb.hidden = !n || !state.products.length;
+    $('#bagbar-n').textContent = n + (n === 1 ? ' item' : ' itens');
+    $('#bagbar-t').textContent = brl(subtotal());
+    document.body.classList.toggle('has-bag', !bb.hidden);
+    if (state.products.length) renderGrid();
+  }
   function addToBag(sku) {
     const p = prod(sku);
     if (!p || !p.available) return toast('Produto esgotado');
@@ -437,12 +459,13 @@
 
   // ---------- eventos ----------
   document.addEventListener('click', (e) => {
-    const t = e.target.closest('[data-open],[data-cat],[data-detail],[data-add],[data-fav]');
+    const t = e.target.closest('[data-open],[data-cat],[data-detail],[data-add],[data-dec],[data-fav]');
     if (!t || (box.contains(t) && !t.matches('[data-open]'))) return;
     if (t.dataset.open) open(t.dataset.open);
     else if (t.dataset.cat) pickCat(t.dataset.cat);
     else if (t.dataset.detail) open('detalhe', t.dataset.detail);
     else if (t.dataset.add) addToBag(t.dataset.add);
+    else if (t.dataset.dec) decBag(t.dataset.dec);
     else if (t.dataset.fav) toggleFav(t.dataset.fav);
   });
   let searchT;
@@ -462,6 +485,7 @@
       const [cfg, account] = await Promise.all([api('/api/loja/config'), api('/api/loja/conta')]);
       state.cfg = cfg; state.account = account;
       $('#cfg-city').textContent = cfg.city || ''; $('#cfg-hours').textContent = cfg.hours || ''; $('#cfg-note').textContent = cfg.footer_note || '';
+      $('#f-stores').innerHTML = cfg.stores.map((s) => `<p><b>${esc(s.name)}</b><br>${esc(s.address)}${s.whatsapp ? `<br><a href="https://wa.me/${esc(s.whatsapp)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</p>`).join('');
       renderSlides(); updateAccountLabel();
       await loadCatalog();
       const q = new URLSearchParams(location.search);
