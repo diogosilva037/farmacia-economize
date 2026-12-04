@@ -291,3 +291,105 @@ img { max-width: 100%; display: block; }
 .step.done i { background: var(--blue); border-color: var(--blue); box-shadow: inset 0 0 0 3px #fff; }
 .order .link { margin-top: 6px; display: inline-block; }
 @media (max-width: 720px) { .choice { grid-template-columns: 1fr; } }
+
+/* ===== v5: fontes novas e melhorias de usabilidade ===== */
+:root { font-family: "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif; letter-spacing: -0.005em; }
+.slide h1 { font-family: "Archivo", "Economize Display", Arial, sans-serif; font-weight: 900; font-size: 66px; line-height: .98; letter-spacing: -0.02em; }
+.slide p { font-weight: 500; }
+.pill, .eyebrow { font-family: "Plus Jakarta Sans", sans-serif; }
+.catalog h2, .m-head h3, .pd-name { font-weight: 800; letter-spacing: -0.03em; }
+.price { font-weight: 800; letter-spacing: -0.03em; }
+.btn, .btn-white, .hbtn, .cat-all, .navlink.offer { font-weight: 700; }
+
+/* cabeçalho fixo ao rolar */
+.header { position: sticky; top: 0; z-index: 25; }
+.catnav { position: static; }
+
+/* filtros por categoria */
+.catalog-head .select { display: none; }
+.chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 14px; margin-bottom: 4px; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid var(--line); background: #fff; font-weight: 600; font-size: 14px; color: #33435c; transition: .15s; }
+.chip i { font-style: normal; font-size: 12px; font-weight: 700; color: var(--muted); background: var(--soft); border-radius: 10px; padding: 1px 7px; }
+.chip:hover { border-color: #c4ccd8; }
+.chip.on { background: var(--navy); border-color: var(--navy); color: #fff; }
+.chip.on i { background: rgba(255,255,255,.18); color: #fff; }
+
+/* cartões: foto inteira, sem corte */
+.thumb { height: 210px; }
+.thumb > button { display: block; padding: 16px; }
+.thumb img { object-fit: contain; }
+.card { border-radius: 14px; padding: 8px; }
+.card-name { font-size: 15.5px; line-height: 1.3; min-height: 2.6em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.card-foot { margin-top: 12px; }
+.save { display: inline-block; font-size: 11.5px; font-weight: 700; color: #137a42; background: #e6f5ec; border-radius: 4px; padding: 1px 6px; margin: 2px 0 1px; }
+.add { width: 38px; height: 38px; border-radius: 10px; }
+.stepper { display: inline-flex; align-items: center; background: var(--blue); color: #fff; border-radius: 10px; height: 38px; overflow: hidden; }
+.stepper button { width: 32px; height: 38px; display: grid; place-items: center; color: #fff; }
+.stepper button:hover { background: rgba(255,255,255,.12); }
+.stepper b { min-width: 20px; text-align: center; font-size: 15px; }
+.stepper .ic { width: 16px; height: 16px; }
+
+/* faixa de confiança */
+.trust { border-top: 1px solid var(--line); background: #fff; }
+.trust-in { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; padding: 26px 0; }
+.trust-in > div { display: flex; gap: 12px; align-items: center; }
+.trust-in .ic { width: 40px; height: 40px; padding: 9px; border-radius: 12px; background: #fdecee; color: var(--red); }
+.trust-in b { display: block; font-size: 14.5px; }
+.trust-in small { color: var(--muted); font-size: 13px; }
+
+/* rodapé */
+.footer { padding: 36px 0 0; }
+.footer-grid { display: grid; grid-template-columns: 1.3fr 1.2fr 1fr 1fr; gap: 28px; }
+.fcol h4 { margin: 2px 0 12px; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--navy); }
+.fcol p { margin: 0 0 12px; line-height: 1.5; }
+.fcol a { color: var(--blue); font-weight: 700; }
+.footer .flinks { flex-direction: column; align-items: flex-start; gap: 9px; font-size: 14px; }
+.paylist { display: flex; flex-wrap: wrap; gap: 6px; }
+.paylist span { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 5px 10px; font-size: 12.5px; font-weight: 700; color: var(--navy); }
+.fbottom { display: flex; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); margin-top: 26px; padding: 16px 0 26px; font-size: 12.5px; }
+.fbottom a { color: var(--muted); }
+
+/* barra da sacola (celular) */
+.bagbar { display: none; }
+@media (max-width: 1000px) {
+  .trust-in { grid-template-columns: 1fr 1fr; }
+  .footer-grid { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 720px) {
+  .header-in { padding: 10px 0; }
+  .catnav-in { height: 44px; font-size: 14.5px; }
+  .hero { height: 400px; }
+  .slide { padding: 24px 20px; }
+  .slide h1 { font-size: 40px; }
+  .slide p { max-width: 62%; font-size: 14px; }
+  .mascot { width: 200px; right: -20px; }
+  .s1, .s4 { display: none; }
+  .perks { display: flex; overflow-x: auto; gap: 10px; background: none; border: 0; padding: 0; scrollbar-width: none; }
+  .perks::-webkit-scrollbar { display: none; }
+  .perk { flex: none; background: var(--soft); border: 1px solid var(--line) !important; border-radius: 12px; padding: 10px 14px; }
+  .perk + .perk { border-top: 1px solid var(--line); }
+  .catalog { margin-top: 28px; }
+  .catalog h2 { font-size: 27px; }
+  .thumb { height: 150px; }
+  .thumb > button { padding: 10px; }
+  .card-name { font-size: 14px; }
+  .price { font-size: 19px; }
+  .save { font-size: 10.5px; }
+  .add, .stepper, .stepper button { height: 34px; }
+  .add { width: 34px; }
+  .stepper button { width: 28px; }
+  .trust-in { grid-template-columns: 1fr; gap: 14px; padding: 20px 0; }
+  .footer-grid { grid-template-columns: 1fr; gap: 20px; }
+  .fbottom { flex-direction: column; }
+  .chat-fab span { display: none; }
+  .chat-fab { width: 52px; height: 52px; padding: 0; justify-content: center; border-radius: 50%; }
+  .chat-fab .ic { width: 22px; height: 22px; }
+  .bagbar { position: fixed; left: 12px; right: 76px; bottom: 14px; z-index: 40; display: flex; justify-content: space-between; align-items: center; background: var(--red); color: #fff; border-radius: 14px; padding: 9px 16px; box-shadow: 0 10px 24px rgba(206,20,42,.35); text-align: left; }
+  .bagbar[hidden] { display: none; }
+  .bagbar b { display: block; font-size: 14px; } .bagbar small { font-size: 12.5px; opacity: .9; }
+  .bagbar-go { display: flex; align-items: center; gap: 4px; font-weight: 700; font-size: 14px; }
+  body.has-bag .footer { padding-bottom: 70px; }
+  .toast { bottom: 84px; }
+}
+@media (max-width: 720px) { .save { display: none; } }
